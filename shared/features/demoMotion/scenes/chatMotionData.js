@@ -1,12 +1,20 @@
 export const DEFAULT_FPS = 30;
-export const MESSAGE_GAP_SECONDS = 0.5;
-export const POP_MOTION_SECONDS = 0.32;
+export const MESSAGE_GAP_SECONDS = 0.9;
+export const POP_MOTION_SECONDS = 0.46;
 export const STREAM_CHAR_SECONDS = 0.045;
 export const STREAM_MIN_SECONDS = 0.4;
 export const STREAM_MAX_SECONDS = 0.9;
 export const STREAM_REVEAL_SECONDS = 0.14;
-export const STREAM_SPEED_MULTIPLIER = 1.5;
-export const END_HOLD_SECONDS = 0.8;
+export const STREAM_SPEED_MULTIPLIER = 0.72;
+export const END_HOLD_SECONDS = 1.8;
+
+// Auto-scroll follow: the list eases toward the newest message over this
+// window instead of snapping inside the pop animation.
+export const SCROLL_FOLLOW_SECONDS = 1.2;
+// Must match `space-y-4` (1rem) on the message list.
+export const MESSAGE_GAP_PX = 16;
+// Must match `py-4` top + bottom (1rem each) on the message list.
+export const MESSAGE_LIST_PADDING_PX = 32;
 
 export const ROLE_SELF = "self";
 export const ROLE_CHAT_PARTNER = "chatPartner";
@@ -148,6 +156,12 @@ export const buildTimeline = (items = CHAT_ITEMS, fps = DEFAULT_FPS) => {
 
   items.forEach((item, index) => {
     if (item.type === "timestamp") {
+      slotsByIndex[index] = {
+        startFrame: cursorFrame,
+        endFrame: cursorFrame,
+        motionFrames: 0,
+      };
+      cursorFrame += MESSAGE_GAP_SECONDS * fps;
       return;
     }
 
@@ -192,39 +206,39 @@ export const getVisibleEntries = ({ items = CHAT_ITEMS, currentFrame = 0, slotsB
   items
     .map((item, originalIndex) => ({ item, originalIndex }))
     .filter((entry) => {
-      if (entry.item.type === "timestamp") {
-        return true;
-      }
-
       const slot = slotsByIndex[entry.originalIndex];
       return slot ? currentFrame >= slot.startFrame : false;
     });
 
-export const getScrollOffset = ({ visibleEntries, currentFrame, slotsByIndex }) => {
-  const viewportHeight = SCREEN_HEIGHT - HEADER_HEIGHT - COMPOSER_HEIGHT;
-  const verticalPadding = 32;
-  const gap = 24;
-  const contentHeight =
-    verticalPadding +
-    visibleEntries.reduce((sum, entry, index) => {
-      const itemHeight = getItemLayoutHeight(entry.item);
-      const itemGap = index === 0 ? 0 : gap;
-      return sum + itemGap + itemHeight;
-    }, 0);
+const smoothstep = (value) => value * value * (3 - 2 * value);
 
-  const targetOffset = Math.max(0, contentHeight - viewportHeight);
-  const latestEntry = [...visibleEntries]
-    .reverse()
-    .find((entry) => entry.item.type !== "timestamp");
-
-  if (!latestEntry) {
-    return 0;
+export const getEntryRevealProgress = ({ slot, currentFrame, fps = DEFAULT_FPS }) => {
+  if (!slot) {
+    return 1;
   }
 
-  const latestSlot = slotsByIndex[latestEntry.originalIndex];
-  const revealProgress = latestSlot
-    ? getFrameProgress(currentFrame, latestSlot.startFrame, latestSlot.motionFrames)
-    : 1;
+  const followFrames = Math.max(slot.motionFrames, SCROLL_FOLLOW_SECONDS * fps);
+  return smoothstep(getFrameProgress(currentFrame, slot.startFrame, followFrames));
+};
 
-  return targetOffset * revealProgress;
+export const getScrollOffset = ({
+  visibleEntries,
+  currentFrame,
+  slotsByIndex,
+  fps = DEFAULT_FPS,
+}) => {
+  const viewportHeight = SCREEN_HEIGHT - HEADER_HEIGHT - COMPOSER_HEIGHT;
+
+  // Each entry contributes its own eased height, so an entry that has already
+  // revealed stays at full height. Scaling a single total by the newest entry's
+  // progress reset the whole list to the top on every new message.
+  const contentHeight = visibleEntries.reduce((sum, entry, index) => {
+    const slot = slotsByIndex[entry.originalIndex];
+    const reveal = getEntryRevealProgress({ slot, currentFrame, fps });
+    const itemHeight = getItemLayoutHeight(entry.item) * reveal;
+    const itemGap = index === 0 ? 0 : MESSAGE_GAP_PX * reveal;
+    return sum + itemGap + itemHeight;
+  }, MESSAGE_LIST_PADDING_PX);
+
+  return Math.max(0, contentHeight - viewportHeight);
 };

@@ -90,6 +90,7 @@ export const buildDemoMotionSceneProps = ({
     visibleEntries,
     currentFrame: boundedFrame,
     slotsByIndex: timeline.slotsByIndex,
+    fps: resolvedFps,
   });
 
   return {

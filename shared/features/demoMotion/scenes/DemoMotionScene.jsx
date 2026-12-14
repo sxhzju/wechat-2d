@@ -370,7 +370,7 @@ export const DemoMotionScene = ({
           }}
         >
           <div
-            className="space-y-6 px-4 py-4"
+            className="space-y-4 px-4 py-4"
             style={{
               transform: `translateY(${-scrollOffset}px)`,
             }}
